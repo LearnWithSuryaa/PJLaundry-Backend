@@ -31,6 +31,8 @@ npm test
 
 Migration Supabase berada di `supabase/migrations`. Jalankan migration dan
 seed melalui Supabase CLI atau SQL Editor sebelum menguji endpoint data.
+Untuk fitur admin, terapkan seluruh migration admin terbaru sesuai urutan
+timestamp, termasuk migration hardening RPC.
 
 ## Deployment Vercel
 
@@ -45,8 +47,11 @@ Set environment variables berikut di Vercel:
 NODE_ENV=production
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_ANON_KEY=your-supabase-anon-key
-CORS_ORIGINS=*
+CORS_ORIGINS=https://admin.example.com
 ```
+
+Set `engines.node` ke `24.x` agar versi runtime sesuai dengan versi Node yang
+didukung Vercel. Wildcard CORS akan ditolak saat `NODE_ENV=production`.
 
 Setelah deploy, endpoint tersedia pada
 `https://<project>.vercel.app/api/v1/health`. Jangan upload `.env` atau

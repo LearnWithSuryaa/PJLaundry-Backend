@@ -17,6 +17,14 @@ const envSchema = z.object({
   SUPABASE_ANON_KEY: z.string().min(1, "SUPABASE_ANON_KEY is required"),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
   CORS_ORIGINS: z.string().default("*"),
+}).superRefine((value, context) => {
+  const origins = value.CORS_ORIGINS.split(",").map((origin) => origin.trim());
+  if (origins.some((origin) => !origin)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["CORS_ORIGINS"], message: "CORS_ORIGINS tidak boleh berisi origin kosong" });
+  }
+  if (value.NODE_ENV === "production" && origins.includes("*")) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["CORS_ORIGINS"], message: "Production harus memakai daftar origin CORS eksplisit, bukan '*'" });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

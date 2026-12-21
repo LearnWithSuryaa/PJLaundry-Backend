@@ -1,6 +1,9 @@
 import { Request, Response, NextFunction } from "express";
 import { supabasePublic } from "../config/supabase";
 import { sendError } from "../utils/response";
+import { AppRole } from "../types/api.types";
+
+const APP_ROLES: readonly AppRole[] = ["customer", "cashier", "admin"];
 
 /**
  * Authentication Middleware:
@@ -41,7 +44,7 @@ export async function requireAuth(
     req.user = {
       id: data.user.id,
       email: data.user.email,
-      role: data.user.role,
+      appRole: getAppRole(data.user.app_metadata),
       phone: data.user.phone,
     };
     req.token = token;
@@ -51,5 +54,29 @@ export async function requireAuth(
     console.error("[Auth Middleware Error]:", err);
     sendError(res, "Gagal memverifikasi identitas pengguna.", 401);
   }
+}
+
+/** Business roles must be stored in server-managed Supabase app_metadata. */
+function getAppRole(appMetadata: Record<string, unknown>): AppRole {
+  const role = appMetadata.pjlaundry_role;
+  return typeof role === "string" && APP_ROLES.includes(role as AppRole)
+    ? (role as AppRole)
+    : "customer";
+}
+
+export function requireRole(...allowedRoles: AppRole[]) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!req.user) {
+      sendError(res, "Otentikasi diperlukan.", 401);
+      return;
+    }
+
+    if (!allowedRoles.includes(req.user.appRole)) {
+      sendError(res, "Anda tidak memiliki hak untuk melakukan tindakan ini.", 403);
+      return;
+    }
+
+    next();
+  };
 }
 

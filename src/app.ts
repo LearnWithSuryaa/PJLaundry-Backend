@@ -10,6 +10,7 @@ import promoRoutes from "./modules/promos/promo.routes";
 import outletRoutes from "./modules/outlets/outlet.routes";
 import reviewRoutes from "./modules/reviews/review.routes";
 import orderRoutes from "./modules/orders/order.routes";
+import adminRoutes from "./modules/admin/admin.routes";
 
 export function createApp(): Application {
   const app = express();
@@ -29,7 +30,7 @@ export function createApp(): Application {
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization"],
       credentials: true,
-    })
+    }),
   );
 
   // 3. Body Parsers
@@ -42,7 +43,9 @@ export function createApp(): Application {
       const start = Date.now();
       res.on("finish", () => {
         const duration = Date.now() - start;
-        console.log(`[HTTP] ${req.method} ${req.originalUrl} ${res.statusCode} - ${duration}ms`);
+        console.log(
+          `[HTTP] ${req.method} ${req.originalUrl} ${res.statusCode} - ${duration}ms`,
+        );
       });
       next();
     });
@@ -64,6 +67,7 @@ export function createApp(): Application {
   app.use("/api/v1", outletRoutes);
   app.use("/api/v1", reviewRoutes);
   app.use("/api/v1", orderRoutes);
+  app.use("/api/v1", adminRoutes);
 
   // 7. 404 & Centralized Error Handlers
   app.use(notFoundHandler);

@@ -23,9 +23,12 @@ export interface ApiErrorResponse {
 export interface AuthenticatedUser {
   id: string;
   email?: string;
-  role?: string;
+  /** PJLaundry business role from Supabase app_metadata, never user_metadata. */
+  appRole: AppRole;
   phone?: string;
 }
+
+export type AppRole = "customer" | "cashier" | "admin";
 
 declare global {
   namespace Express {

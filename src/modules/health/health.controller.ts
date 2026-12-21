@@ -1,5 +1,4 @@
 import { Request, Response } from "express";
-import { env } from "../../config/env";
 import { supabasePublic } from "../../config/supabase";
 import { sendSuccess } from "../../utils/response";
 
@@ -10,9 +9,15 @@ export async function getHealthStatus(req: Request, res: Response): Promise<void
   try {
     // Light ping to Supabase by checking version/public table or auth settings
     const { error } = await supabasePublic.from("services").select("id").limit(1);
-    dbStatus = error ? `error: ${error.message}` : "connected";
+    if (error) {
+      console.error("[Health] Supabase health query failed:", error.message);
+      dbStatus = "unavailable";
+    } else {
+      dbStatus = "connected";
+    }
   } catch (err) {
-    dbStatus = err instanceof Error ? err.message : "unreachable";
+    console.error("[Health] Supabase health query failed:", err);
+    dbStatus = "unavailable";
   }
 
   const responseTimeMs = Date.now() - startTime;
@@ -21,7 +26,6 @@ export async function getHealthStatus(req: Request, res: Response): Promise<void
     status: "ok",
     service: "PJLaundry REST API",
     version: "1.0.0",
-    environment: env.NODE_ENV,
     uptimeSeconds: Math.floor(process.uptime()),
     timestamp: new Date().toISOString(),
     database: {
