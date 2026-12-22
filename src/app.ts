@@ -11,6 +11,7 @@ import outletRoutes from "./modules/outlets/outlet.routes";
 import reviewRoutes from "./modules/reviews/review.routes";
 import orderRoutes from "./modules/orders/order.routes";
 import adminRoutes from "./modules/admin/admin.routes";
+import pushRoutes from "./modules/push/push.routes";
 
 export function createApp(): Application {
   const app = express();
@@ -68,6 +69,7 @@ export function createApp(): Application {
   app.use("/api/v1", reviewRoutes);
   app.use("/api/v1", orderRoutes);
   app.use("/api/v1", adminRoutes);
+  app.use("/api/v1", pushRoutes);
 
   // 7. 404 & Centralized Error Handlers
   app.use(notFoundHandler);

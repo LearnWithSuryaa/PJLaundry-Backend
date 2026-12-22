@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { createScopedSupabaseClient } from "../../config/supabase";
 import { sendError, sendSuccess } from "../../utils/response";
+import { sendOrderStatusPush } from "../push/push.service";
 
 const resourceTables = ["services", "promos", "outlets"] as const;
 type ResourceTable = (typeof resourceTables)[number];
@@ -92,7 +93,15 @@ export async function changeOrderStatus(req: Request, res: Response) {
       }
       throw error;
     }
-    sendSuccess(res, "Status pesanan berhasil diperbarui.", data);
+    const updatedOrder = Array.isArray(data) ? data[0] : data;
+    if (updatedOrder?.user_id && updatedOrder?.order_number) {
+      try {
+        await sendOrderStatusPush(client, updatedOrder);
+      } catch (pushError: unknown) {
+        console.error("[Push] Gagal mengirim notifikasi perubahan status:", pushError);
+      }
+    }
+    sendSuccess(res, "Status pesanan berhasil diperbarui.", updatedOrder);
   } catch {
     sendError(res, "Gagal memperbarui status pesanan.", 500);
   }
