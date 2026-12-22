@@ -15,10 +15,10 @@ async function listResource(req: Request, res: Response, table: ResourceTable) {
   try {
     const { page, limit } = req.query as unknown as { page: number; limit: number };
     const from = (page - 1) * limit;
-    const { data, count, error } = await clientFor(req).from(table).select("*", { count: "exact" })
+    const { data, error } = await clientFor(req).from(table).select("*")
       .order("created_at", { ascending: false }).range(from, from + limit - 1);
     if (error) throw error;
-    sendSuccess(res, "Data berhasil diambil.", data ?? [], 200, { total: count ?? 0, page, limit, totalPages: Math.ceil((count ?? 0) / limit) });
+    sendSuccess(res, "Data berhasil diambil.", data ?? [], 200, { page, limit });
   } catch {
     sendError(res, "Gagal mengambil data.", 500);
   }
@@ -62,12 +62,12 @@ export async function listOrders(req: Request, res: Response) {
   try {
     const { page, limit, status } = req.query as unknown as { page: number; limit: number; status?: string };
     const from = (page - 1) * limit;
-    let query = clientFor(req).from("orders").select("*, items:order_items(*, service:services(name, unit, category))", { count: "exact" })
+    let query = clientFor(req).from("orders").select("id,order_number,status,total_price,pickup_address,pickup_date,pickup_slot,created_at,items:order_items(id,quantity,subtotal,service:services(name,unit))")
       .order("created_at", { ascending: false }).range(from, from + limit - 1);
     if (status) query = query.eq("status", status);
-    const { data, count, error } = await query;
+    const { data, error } = await query;
     if (error) throw error;
-    sendSuccess(res, "Pesanan berhasil diambil.", data ?? [], 200, { total: count ?? 0, page, limit, totalPages: Math.ceil((count ?? 0) / limit) });
+    sendSuccess(res, "Pesanan berhasil diambil.", data ?? [], 200, { page, limit });
   } catch {
     sendError(res, "Gagal mengambil pesanan.", 500);
   }
@@ -122,10 +122,10 @@ export async function listReviews(req: Request, res: Response) {
   try {
     const { page, limit } = req.query as unknown as { page: number; limit: number };
     const from = (page - 1) * limit;
-    const { data, count, error } = await clientFor(req).from("reviews").select("*", { count: "exact" })
+    const { data, error } = await clientFor(req).from("reviews").select("id,rating,comment,user_display_name,is_published,created_at")
       .order("created_at", { ascending: false }).range(from, from + limit - 1);
     if (error) throw error;
-    sendSuccess(res, "Ulasan berhasil diambil.", data ?? [], 200, { total: count ?? 0, page, limit, totalPages: Math.ceil((count ?? 0) / limit) });
+    sendSuccess(res, "Ulasan berhasil diambil.", data ?? [], 200, { page, limit });
   } catch {
     sendError(res, "Gagal mengambil ulasan.", 500);
   }
