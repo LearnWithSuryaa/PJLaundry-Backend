@@ -6,17 +6,28 @@ export const orderItemInputSchema = z.object({
   notes: z.string().max(255).optional(),
 });
 
-export const createOrderBodySchema = z.object({
-  outlet_id: z.string().uuid("Invalid Outlet UUID").optional(),
+export const quoteOrderBodySchema = z.object({
+  outlet_id: z.string().uuid("Outlet wajib dipilih"),
   pickup_address: z.string().min(5, "Alamat penjemputan minimal 5 karakter"),
-  pickup_date: z.string().min(1, "Tanggal penjemputan harus dipilih"),
-  pickup_slot: z.string().min(1, "Slot waktu penjemputan harus dipilih"),
+  pickup_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Gunakan tanggal YYYY-MM-DD"),
+  pickup_slot: z.enum(["pagi", "siang", "sore"]),
+  detergent_id: z.enum(["regular", "lavender", "sensitive", "extra"]).default("regular"),
+  express_upgrade: z.boolean().default(false),
+  promo_code: z.string().trim().max(50).optional(),
+  payment_method: z.enum(["qris_pickup", "cash_pickup"]).default("cash_pickup"),
   order_notes: z.string().max(500).optional(),
   items: z
     .array(orderItemInputSchema)
     .min(1, "Minimal 1 layanan harus dipilih")
     .max(50, "Maksimal 50 layanan dapat dipesan"),
 });
+
+export const createOrderBodySchema = quoteOrderBodySchema.extend({
+  request_key: z.string().min(8).max(100),
+  expected_total: z.number().nonnegative(),
+});
+
+export type QuoteOrderBody = z.infer<typeof quoteOrderBodySchema>;
 
 export const getMyOrdersQuerySchema = z.object({
   status: z

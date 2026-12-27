@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "clean": "rimraf dist",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "push:worker": "node dist/worker/push.worker.js"
   },
   "keywords": [
     "pjlaundry",

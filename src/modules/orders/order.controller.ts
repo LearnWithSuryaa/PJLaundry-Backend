@@ -1,11 +1,26 @@
 import { Request, Response } from "express";
+import { createScopedSupabaseClient, supabaseAdmin } from "../../config/supabase";
 import { sendError, sendSuccess } from "../../utils/response";
-import { CreateOrderBody, GetMyOrdersQuery } from "./order.schema";
+import { CreateOrderBody, GetMyOrdersQuery, QuoteOrderBody } from "./order.schema";
 import {
   createOrder,
+  quoteOrder,
   fetchUserOrderById,
   fetchUserOrders,
 } from "./order.service";
+
+export async function handleQuoteOrder(req: Request, res: Response): Promise<void> {
+  try {
+    if (!req.user || !req.token) {
+      sendError(res, "Silakan masuk untuk memeriksa promo.", 401);
+      return;
+    }
+    const { breakdown } = await quoteOrder(req.body as QuoteOrderBody, req.user.id, req.token);
+    sendSuccess(res, "Estimasi harga berhasil dihitung.", breakdown);
+  } catch (err) {
+    sendError(res, err instanceof Error ? err.message : "Estimasi tidak tersedia.", 400);
+  }
+}
 
 export async function handleCreateOrder(
   req: Request,
@@ -18,7 +33,7 @@ export async function handleCreateOrder(
 
   try {
     const payload = req.body as CreateOrderBody;
-    const order = await createOrder(req.token, payload);
+    const order = await createOrder(req.token, req.user.id, payload);
 
     sendSuccess(res, "Pesanan berhasil dibuat.", order, 201);
   } catch (err) {
@@ -87,5 +102,46 @@ export async function handleGetOrderDetail(
     const message =
       err instanceof Error ? err.message : "Gagal mengambil detail pesanan";
     sendError(res, message, 500);
+  }
+}
+
+export async function handleCancelOrder(req: Request, res: Response): Promise<void> {
+  if (!req.user) {
+    sendError(res, "Silakan masuk kembali.", 401);
+    return;
+  }
+  if (!supabaseAdmin) {
+    sendError(res, "Pembatalan sementara tidak tersedia.", 503);
+    return;
+  }
+  try {
+    const { data, error } = await supabaseAdmin.from("orders")
+      .update({ status: "cancelled", customer_cancelled_at: new Date().toISOString() })
+      .eq("id", req.params.id).eq("user_id", req.user.id)
+      .in("status", ["pending", "confirmed"]).eq("payment_status", "unpaid")
+      .select("*").maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      sendError(res, "Pesanan tidak dapat dibatalkan. Hubungi layanan pelanggan.", 409);
+      return;
+    }
+    sendSuccess(res, "Pesanan berhasil dibatalkan.", data);
+  } catch {
+    sendError(res, "Pembatalan belum dapat diproses.", 500);
+  }
+}
+
+export async function handleResolveCheckout(req: Request, res: Response): Promise<void> {
+  if (!req.user || !req.token) {
+    sendError(res, "Silakan masuk kembali.", 401);
+    return;
+  }
+  try {
+    const { data, error } = await createScopedSupabaseClient(req.token)
+      .rpc("resolve_checkout_request", { p_request_key: req.params.key });
+    if (error) throw error;
+    sendSuccess(res, data ? "Pesanan ditemukan." : "Permintaan ditutup.", { order: data ?? null });
+  } catch {
+    sendError(res, "Status checkout belum dapat dipastikan.", 503);
   }
 }

@@ -1,3 +1,4 @@
+import { env } from "../../config/env";
 import { supabasePublic } from "../../config/supabase";
 import { ServiceRow } from "../../types/database.types";
 import { GetServicesQuery } from "./service.schema";
@@ -208,12 +209,14 @@ export async function fetchServiceById(id: string): Promise<ServiceRow | null> {
       .single();
 
     if (error || !data) {
+      if (env.NODE_ENV === "production") return null;
       const fallbackItem = STATIC_SERVICES_FALLBACK.find((s) => s.id === id);
       return fallbackItem || null;
     }
 
     return data as ServiceRow;
   } catch (err) {
+    if (env.NODE_ENV === "production") return null;
     const fallbackItem = STATIC_SERVICES_FALLBACK.find((s) => s.id === id);
     return fallbackItem || null;
   }

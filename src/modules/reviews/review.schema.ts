@@ -22,6 +22,8 @@ export const createReviewBodySchema = z.object({
   rating: z.number().int().min(1).max(5),
   comment: z.string().min(3, "Komentar minimal 3 karakter").max(500),
   user_display_name: z.string().max(100).optional(),
+  customer_name: z.string().trim().min(1).max(100).optional(),
+  service_name: z.string().trim().max(100).optional(),
 });
 
 export type GetReviewsQuery = z.infer<typeof getReviewsQuerySchema>;

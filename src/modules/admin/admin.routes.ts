@@ -3,7 +3,7 @@ import { requireAuth, requireRole } from "../../middleware/auth.middleware";
 import { validate } from "../../middleware/validate.middleware";
 import { sendSuccess } from "../../utils/response";
 import * as admin from "./admin.controller";
-import { adminIdParams, adminListQuery, orderStatusBody, outletBody, promoBody, reviewVisibilityBody, serviceBody, serviceUpdateBody } from "./admin.schema";
+import { paymentConfirmationBody, adminIdParams, adminListQuery, orderStatusBody, outletBody, promoBody, reviewVisibilityBody, serviceBody, serviceUpdateBody } from "./admin.schema";
 
 const router = Router();
 
@@ -28,6 +28,7 @@ router.put("/admin/outlets/:id", validate({ params: adminIdParams, body: outletB
 router.get("/admin/orders", validate({ query: adminListQuery }), admin.listOrders);
 router.get("/admin/orders/:id/status-history", validate({ params: adminIdParams }), admin.listOrderStatusHistory);
 router.patch("/admin/orders/:id/status", validate({ params: adminIdParams, body: orderStatusBody }), admin.changeOrderStatus);
+router.patch("/admin/orders/:id/payment", validate({ params: adminIdParams, body: paymentConfirmationBody }), admin.confirmOrderPayment);
 router.get("/admin/reviews", validate({ query: adminListQuery }), admin.listReviews);
 router.patch("/admin/reviews/:id/visibility", validate({ params: adminIdParams, body: reviewVisibilityBody }), admin.setReviewVisibility);
 

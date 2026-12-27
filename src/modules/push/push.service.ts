@@ -60,7 +60,7 @@ export async function sendOrderStatusPush(
     const result = (await response.json()) as { data?: PushTicket[] };
     const failures = result.data?.filter((ticket) => ticket.status === "error") ?? [];
     if (failures.length) {
-      console.warn("[Push] Expo menolak sebagian notifikasi:", failures.map((ticket) => ticket.details?.error ?? ticket.message));
+      throw new Error(`Expo menolak ${failures.length} notifikasi dalam batch.`);
     }
   }
 }

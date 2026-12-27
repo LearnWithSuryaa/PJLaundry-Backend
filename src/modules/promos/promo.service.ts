@@ -6,6 +6,8 @@ export const STATIC_PROMOS_FALLBACK: PromoRow[] = [
   {
     id: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
     code: "PJNEW20",
+    first_order_only: true,
+    eligible_categories: ["kiloan", "satuan"],
     title: "Diskon Pelanggan Baru 20%",
     description:
       "Nikmati potongan harga 20% untuk pesanan pertama layanan Kiloan maupun Satuan di PJLaundry.",
@@ -22,6 +24,7 @@ export const STATIC_PROMOS_FALLBACK: PromoRow[] = [
   {
     id: "c9bf9e57-1685-4c89-bafb-ff5af830be8a",
     code: "KILATHEMAT",
+    express_only: true,
     title: "Potongan Rp 10.000 Kilat 24 Jam",
     description:
       "Cucian kilat express lebih hemat dengan potongan langsung Rp 10.000.",
@@ -66,8 +69,18 @@ export async function fetchAllPromos(query: GetPromosQuery): Promise<{
       };
     }
 
+    const { data: totals, error: usageError } = await supabasePublic.rpc("promo_usage_totals");
+    if (usageError) throw new Error("Penggunaan promo tidak dapat dimuat.");
+    const usage = new Map<string, number>((totals ?? []).map(
+      (row: { promo_id: string; used: number }) => [row.promo_id, Number(row.used)],
+    ));
+    const promos = (data as PromoRow[]).map((promo) => {
+      const used = usage.get(promo.id) ?? 0;
+      return { ...promo, used_uses: used,
+        remaining_uses: promo.max_uses == null ? null : Math.max(0, promo.max_uses - used) };
+    });
     return {
-      data: data as PromoRow[],
+      data: promos,
       total: count ?? data.length,
       isFallback: false,
     };

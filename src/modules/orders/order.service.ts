@@ -1,106 +1,170 @@
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { createScopedSupabaseClient, supabasePublic } from "../../config/supabase";
 import { OrderItemRow, OrderRow, ServiceRow } from "../../types/database.types";
-import { fetchServiceById } from "../services/service.service";
-import { CreateOrderBody, GetMyOrdersQuery } from "./order.schema";
+import { CreateOrderBody, GetMyOrdersQuery, QuoteOrderBody } from "./order.schema";
 
-export interface OrderWithItems extends OrderRow {
-  items: Array<
-    OrderItemRow & {
-      service?: Pick<ServiceRow, "name" | "unit" | "category">;
-    }
-  >;
+export interface PriceBreakdown {
+  service_subtotal: number;
+  express_fee: number;
+  detergent_fee: number;
+  delivery_fee: number;
+  discount: number;
+  total: number;
 }
 
-export function generateOrderNumber(): string {
-  const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-  return `PJL-${dateStr}-${randomSuffix}`;
+export interface OrderWithItems extends OrderRow {
+  price_breakdown?: PriceBreakdown | null;
+  payment_method?: string | null;
+  payment_status?: string;
+  items: Array<OrderItemRow & {
+    service?: Pick<ServiceRow, "name" | "unit" | "category">;
+  }>;
+}
+
+const detergentFees = { regular: 0, lavender: 3000, sensitive: 5000, extra: 4000 };
+const slotCutoffs = { pagi: 10, siang: 14, sore: 17 };
+
+function jakartaClock() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit",
+    day: "2-digit", hour: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date());
+  const part = (name: string) => parts.find((p) => p.type === name)?.value ?? "";
+  return { date: `${part("year")}-${part("month")}-${part("day")}`, hour: Number(part("hour")) };
+}
+
+function validatePickup(payload: QuoteOrderBody) {
+  const parsed = new Date(`${payload.pickup_date}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== payload.pickup_date)
+    throw new Error("Tanggal penjemputan tidak valid.");
+  const now = jakartaClock();
+  if (payload.pickup_date < now.date ||
+      (payload.pickup_date === now.date && now.hour >= slotCutoffs[payload.pickup_slot]))
+    throw new Error("Slot penjemputan sudah lewat. Pilih jadwal lain.");
+}
+
+export async function quoteOrder(payload: QuoteOrderBody, userId: string, token: string) {
+  validatePickup(payload);
+  const { data: outlet, error: outletError } = await supabasePublic.from("outlets")
+    .select("id").eq("id", payload.outlet_id).eq("is_active", true).maybeSingle();
+  if (outletError || !outlet) throw new Error("Outlet tidak tersedia.");
+
+  let serviceSubtotal = 0;
+  let expressFee = 0;
+  const pricedServices: Array<{ category: string; express: boolean; subtotal: number }> = [];
+  const items: Array<{ service_id: string; quantity: number; unit_price: number; subtotal: number; notes?: string }> = [];
+  for (const item of payload.items) {
+    const { data: service, error } = await supabasePublic.from("services").select("*")
+      .eq("id", item.service_id).eq("is_active", true).maybeSingle();
+    if (error || !service) throw new Error("Layanan tidak tersedia.");
+    if (item.quantity < service.min_order || item.quantity > service.max_order)
+      throw new Error(`Jumlah layanan ${service.name} harus antara ${service.min_order} dan ${service.max_order}.`);
+    const subtotal = Number(service.price) * item.quantity;
+    serviceSubtotal += subtotal;
+    const upgraded = payload.express_upgrade && !service.is_express;
+    pricedServices.push({ category: service.category, express: Boolean(service.is_express || upgraded),
+      subtotal: subtotal + (upgraded ? 5000 * item.quantity : 0) });
+    if (payload.express_upgrade && !service.is_express) expressFee += 5000 * item.quantity;
+    items.push({ service_id: item.service_id, quantity: item.quantity,
+      unit_price: Number(service.price), subtotal, notes: item.notes });
+  }
+  const subtotalWithExpress = serviceSubtotal + expressFee;
+  const deliveryFee = subtotalWithExpress >= 30000 ? 0 : 5000;
+  const detergentFee = detergentFees[payload.detergent_id];
+  let discount = 0;
+  if (payload.promo_code?.trim()) {
+    const now = new Date().toISOString();
+    const { data: promo, error } = await supabasePublic.from("promos").select("*")
+      .eq("code", payload.promo_code.trim().toUpperCase()).eq("is_active", true)
+      .lte("start_date", now).gte("end_date", now).maybeSingle();
+    if (error) throw new Error("Promo tidak dapat diperiksa.");
+    if (!promo) throw new Error("Kode promo tidak aktif atau sudah kedaluwarsa.");
+    if (promo.max_uses != null || promo.max_uses_per_user != null) {
+      const usageClient = createScopedSupabaseClient(token);
+      const base = () => usageClient.from("promo_redemptions")
+        .select("id", { count: "exact", head: true }).eq("promo_id", promo.id).is("released_at", null);
+      const [total, customer] = await Promise.all([
+        base(), base().eq("user_id", userId),
+      ]);
+      if (total.error || customer.error) throw new Error("Kuota promo tidak dapat diperiksa.");
+      if (promo.max_uses != null && (total.count ?? 0) >= promo.max_uses)
+        throw new Error("Kuota promo sudah habis.");
+      if (promo.max_uses_per_user != null && (customer.count ?? 0) >= promo.max_uses_per_user)
+        throw new Error("Kuota promo untuk pelanggan ini sudah habis.");
+    }
+    if (promo.first_order_only) {
+      const { count, error: historyError } = await createScopedSupabaseClient(token)
+        .from("orders").select("id", { count: "exact", head: true })
+        .eq("user_id", userId).neq("status", "cancelled");
+      if (historyError) throw new Error("Riwayat pelanggan tidak dapat diperiksa.");
+      if ((count ?? 0) > 0) throw new Error("Promo ini hanya berlaku untuk pesanan pertama.");
+    }
+    const eligibleSubtotal = pricedServices.filter((service) =>
+      (!promo.express_only || service.express) &&
+      (!promo.eligible_categories?.length || promo.eligible_categories.includes(service.category))
+    ).reduce((sum, service) => sum + service.subtotal, 0);
+    if (eligibleSubtotal <= 0) throw new Error("Layanan yang dipilih tidak memenuhi syarat promo.");
+    if (eligibleSubtotal < Number(promo.min_order_amount))
+      throw new Error(`Minimum subtotal layanan yang memenuhi syarat promo adalah Rp ${Number(promo.min_order_amount).toLocaleString("id-ID")}.`);
+    const raw = promo.discount_type === "percentage"
+      ? Math.round(eligibleSubtotal * Number(promo.discount_value) / 100)
+      : Number(promo.discount_value);
+    discount = Math.max(0, Math.min(eligibleSubtotal, raw,
+      Number(promo.max_discount) > 0 ? Number(promo.max_discount) : Infinity));
+  }
+  const breakdown: PriceBreakdown = {
+    service_subtotal: serviceSubtotal, express_fee: expressFee,
+    detergent_fee: detergentFee, delivery_fee: deliveryFee, discount,
+    total: subtotalWithExpress + detergentFee + deliveryFee - discount,
+  };
+  return { breakdown, items };
 }
 
 export async function createOrder(
-  token: string,
-  payload: CreateOrderBody
+  token: string, userId: string, payload: CreateOrderBody
 ): Promise<OrderWithItems> {
   const client = createScopedSupabaseClient(token);
-
-  // 1. Fetch official price for each item to prevent client price tampering
-  let calculatedTotal = 0;
-  const verifiedItems: Array<{
-    service_id: string;
-    quantity: number;
-    unit_price: number;
-    subtotal: number;
-    notes?: string;
-  }> = [];
-
-  for (const item of payload.items) {
-    const service = await fetchServiceById(item.service_id);
-    if (!service) {
-      throw new Error(`Layanan '${item.service_id}' tidak valid atau tidak aktif.`);
-    }
-
-    if (item.quantity < service.min_order) {
-      throw new Error(
-        `Jumlah minimum untuk layanan '${service.name}' adalah ${service.min_order} ${service.unit}.`
-      );
-    }
-
-    if (item.quantity > service.max_order) {
-      throw new Error(
-        `Jumlah maksimum untuk layanan '${service.name}' adalah ${service.max_order} ${service.unit}.`
-      );
-    }
-
-    const subtotal = service.price * item.quantity;
-    calculatedTotal += subtotal;
-
-    verifiedItems.push({
-      service_id: item.service_id,
-      quantity: item.quantity,
-      unit_price: service.price,
-      subtotal,
-      notes: item.notes,
-    });
-  }
-
-  const orderNumber = generateOrderNumber();
-
-  // Insert the header and items in one database transaction.
-  const { data: orderData, error: orderError } = await client.rpc(
-    "create_order_with_items",
-    {
-      p_order_number: orderNumber,
-      p_outlet_id: payload.outlet_id || null,
-      p_total_price: calculatedTotal,
-      p_pickup_address: payload.pickup_address,
-      p_pickup_date: payload.pickup_date,
-      p_pickup_slot: payload.pickup_slot,
-      p_order_notes: payload.order_notes || null,
-      p_items: verifiedItems,
-    }
-  );
-
-  if (orderError || !orderData) {
-    throw new Error(
-      orderError?.message || "Gagal membuat pesanan di database."
-    );
-  }
-
-  const orderId = orderData.id;
-
-  const { data: itemsData, error: itemsError } = await client
-    .from("order_items")
-    .select("*, service:services(name, unit, category)")
-    .eq("order_id", orderId);
-
-  if (itemsError) {
-    throw new Error("Pesanan dibuat, tetapi detail layanan gagal diambil.");
-  }
-
-  return {
-    ...orderData,
-    items: itemsData || [],
+  const { request_key, expected_total, ...requestData } = payload;
+  const storedRequest = { ...requestData, expected_total };
+  const findPrevious = async (): Promise<OrderWithItems | null> => {
+    const { data: previous, error: lookupError } = await client.from("orders").select("*")
+      .eq("user_id", userId).eq("request_key", request_key).maybeSingle();
+    if (lookupError) throw new Error("Riwayat permintaan tidak dapat diperiksa.");
+    if (!previous) return null;
+    if (!isDeepStrictEqual(previous.request_data, storedRequest))
+      throw new Error("Permintaan ini sudah digunakan untuk pesanan lain.");
+    const { data: items } = await client.from("order_items")
+      .select("*, service:services(name, unit, category)").eq("order_id", previous.id);
+    return { ...previous, items: items ?? [] } as OrderWithItems;
   };
+  const previous = await findPrevious();
+  if (previous) return previous;
+  let quoted: Awaited<ReturnType<typeof quoteOrder>>;
+  try {
+    quoted = await quoteOrder(requestData, userId, token);
+  } catch (error) {
+    // A concurrent retry may have committed while the quote was being checked.
+    const committed = await findPrevious();
+    if (committed) return committed;
+    throw error;
+  }
+  const { breakdown, items } = quoted;
+  if (breakdown.total !== expected_total)
+    throw new Error("Harga berubah. Muat ulang ringkasan sebelum mengonfirmasi.");
+  const { data: order, error } = await client.rpc("create_checkout_order", {
+    p_request_key: request_key, p_request_data: storedRequest,
+    p_order_number: `PJL-${randomUUID().replace(/-/g, "").slice(0, 20).toUpperCase()}`,
+    p_outlet_id: payload.outlet_id, p_total_price: breakdown.total,
+    p_pickup_address: payload.pickup_address, p_pickup_date: payload.pickup_date,
+    p_pickup_slot: payload.pickup_slot, p_order_notes: payload.order_notes ?? null,
+    p_items: items, p_breakdown: breakdown, p_payment_method: payload.payment_method,
+  });
+  if (error || !order) throw new Error(error?.message || "Gagal membuat pesanan.");
+  // The order is already committed. A detail lookup failure must not report creation failure.
+  const { data: details } = await client.from("order_items")
+    .select("*, service:services(name, unit, category)").eq("order_id", order.id);
+  return { ...order, items: details ?? [] } as OrderWithItems;
 }
 
 export async function fetchUserOrders(

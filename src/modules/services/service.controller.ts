@@ -1,3 +1,4 @@
+import { env } from "../../config/env";
 import { Request, Response } from "express";
 import { sendError, sendSuccess } from "../../utils/response";
 import { GetServicesQuery } from "./service.schema";
@@ -6,6 +7,11 @@ import { fetchAllServices, fetchServiceById } from "./service.service";
 export async function listServices(req: Request, res: Response): Promise<void> {
   const query = req.query as unknown as GetServicesQuery;
   const { data, total, isFallback } = await fetchAllServices(query);
+
+  if (isFallback && env.NODE_ENV === "production") {
+    sendError(res, "Data sementara tidak tersedia. Silakan coba lagi.", 503);
+    return;
+  }
 
   const totalPages = Math.ceil(total / query.limit);
 

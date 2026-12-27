@@ -1,7 +1,6 @@
 import { Request, Response } from "express";
-import { createScopedSupabaseClient } from "../../config/supabase";
+import { createScopedSupabaseClient, supabaseAdmin } from "../../config/supabase";
 import { sendError, sendSuccess } from "../../utils/response";
-import { sendOrderStatusPush } from "../push/push.service";
 
 const resourceTables = ["services", "promos", "outlets"] as const;
 type ResourceTable = (typeof resourceTables)[number];
@@ -18,6 +17,20 @@ async function listResource(req: Request, res: Response, table: ResourceTable) {
     const { data, error } = await clientFor(req).from(table).select("*")
       .order("created_at", { ascending: false }).range(from, from + limit - 1);
     if (error) throw error;
+    if (table === "promos") {
+      const { data: totals, error: usageError } = await clientFor(req).rpc("promo_usage_totals");
+      if (usageError) throw usageError;
+      const usage = new Map<string, number>((totals ?? []).map(
+        (row: { promo_id: string; used: number }) => [row.promo_id, Number(row.used)],
+      ));
+      const promos = (data ?? []).map((promo) => {
+        const used = usage.get(promo.id) ?? 0;
+        return { ...promo, used_uses: used,
+          remaining_uses: promo.max_uses == null ? null : Math.max(0, promo.max_uses - used) };
+      });
+      sendSuccess(res, "Data berhasil diambil.", promos, 200, { page, limit });
+      return;
+    }
     sendSuccess(res, "Data berhasil diambil.", data ?? [], 200, { page, limit });
   } catch {
     sendError(res, "Gagal mengambil data.", 500);
@@ -62,7 +75,7 @@ export async function listOrders(req: Request, res: Response) {
   try {
     const { page, limit, status } = req.query as unknown as { page: number; limit: number; status?: string };
     const from = (page - 1) * limit;
-    let query = clientFor(req).from("orders").select("id,order_number,status,total_price,pickup_address,pickup_date,pickup_slot,created_at,items:order_items(id,quantity,subtotal,service:services(name,unit))")
+    let query = clientFor(req).from("orders").select("id,order_number,status,total_price,payment_method,payment_status,price_breakdown,pickup_address,pickup_date,pickup_slot,created_at,items:order_items(id,quantity,subtotal,service:services(name,unit))")
       .order("created_at", { ascending: false }).range(from, from + limit - 1);
     if (status) query = query.eq("status", status);
     const { data, error } = await query;
@@ -94,13 +107,6 @@ export async function changeOrderStatus(req: Request, res: Response) {
       throw error;
     }
     const updatedOrder = Array.isArray(data) ? data[0] : data;
-    if (updatedOrder?.user_id && updatedOrder?.order_number) {
-      try {
-        await sendOrderStatusPush(client, updatedOrder);
-      } catch (pushError: unknown) {
-        console.error("[Push] Gagal mengirim notifikasi perubahan status:", pushError);
-      }
-    }
     sendSuccess(res, "Status pesanan berhasil diperbarui.", updatedOrder);
   } catch {
     sendError(res, "Gagal memperbarui status pesanan.", 500);
@@ -142,5 +148,27 @@ export async function setReviewVisibility(req: Request, res: Response) {
     sendSuccess(res, "Visibilitas ulasan diperbarui.", data);
   } catch {
     sendError(res, "Gagal memperbarui visibilitas ulasan.", 500);
+  }
+}
+
+export async function confirmOrderPayment(req: Request, res: Response) {
+  if (!supabaseAdmin) {
+    sendError(res, "Layanan pencatatan pembayaran belum tersedia.", 503);
+    return;
+  }
+  try {
+    const { data, error } = await supabaseAdmin.from("orders")
+      .update({ payment_status: "paid", payment_method: req.body.payment_method,
+        payment_paid_at: new Date().toISOString() })
+      .eq("id", req.params.id).neq("status", "cancelled").eq("payment_status", "unpaid")
+      .select("id,order_number,payment_method,payment_status,payment_paid_at").maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      sendError(res, "Pesanan tidak ditemukan atau pembayaran sudah dicatat.", 409);
+      return;
+    }
+    sendSuccess(res, "Pembayaran berhasil dicatat.", data);
+  } catch {
+    sendError(res, "Pembayaran belum dapat dicatat.", 500);
   }
 }

@@ -35,3 +35,13 @@ export async function getHealthStatus(req: Request, res: Response): Promise<void
   });
 }
 
+
+export async function getReadiness(req: Request, res: Response): Promise<void> {
+  try {
+    const { error } = await supabasePublic.from("services").select("id").limit(1);
+    if (error) throw error;
+    sendSuccess(res, "Layanan siap.", { status: "ready" });
+  } catch {
+    res.status(503).json({ success: false, message: "Database belum tersedia.", data: null });
+  }
+}

@@ -78,7 +78,8 @@ export async function createNewReview(
     order_id: payload.order_id || null,
     rating: payload.rating,
     comment: payload.comment,
-    user_display_name: payload.user_display_name || "Pelanggan PJLaundry",
+    user_display_name: payload.user_display_name || payload.customer_name || "Pelanggan PJLaundry",
+    service_name: payload.service_name || null,
     is_published: true,
   };
 

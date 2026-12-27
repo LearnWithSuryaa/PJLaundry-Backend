@@ -22,16 +22,22 @@ export const serviceUpdateBody = serviceFields.omit({ id: true }).refine(
   { message: "max_order harus >= min_order" },
 );
 export const promoBody = z.object({
-  code: z.string().min(1).max(30), title: z.string().min(1).max(100), description: z.string().min(1),
+  code: z.string().trim().min(1).max(30).transform((code) => code.toUpperCase()), title: z.string().min(1).max(100), description: z.string().min(1),
   discount_type: z.enum(["percentage", "fixed"]), discount_value: z.number().positive(),
   min_order_amount: z.number().nonnegative(), max_discount: z.number().positive().nullable(),
   start_date: z.string().datetime(), end_date: z.string().datetime(), is_active: z.boolean(),
+  max_uses: z.number().int().positive().nullable().optional(),
+  max_uses_per_user: z.number().int().positive().nullable().optional(),
+  first_order_only: z.boolean().optional(),
+  express_only: z.boolean().optional(),
+  eligible_categories: z.array(z.enum(["kiloan", "satuan", "special"])).min(1).nullable().optional(),
 }).refine((v) => new Date(v.end_date) > new Date(v.start_date), { message: "end_date harus setelah start_date" })
   .refine((v) => v.discount_type !== "percentage" || v.discount_value <= 100, { message: "Diskon persentase maksimal 100" });
 export const outletBody = z.object({
   name: z.string().min(1).max(100), address: z.string().min(1), phone: z.string().min(1).max(20),
   opening_hours: z.string().min(1).max(50), latitude: z.number().min(-90).max(90).nullable(),
   longitude: z.number().min(-180).max(180).nullable(), is_active: z.boolean(),
+  pickup_slot_capacity: z.number().int().positive().optional(),
 });
 export const reviewVisibilityBody = z.object({ is_published: z.boolean() });
 export const orderStatusBody = z.object({
@@ -39,3 +45,5 @@ export const orderStatusBody = z.object({
   reason: z.string().max(500).optional(),
 }).refine((v) => v.status !== "cancelled" || !!v.reason?.trim(), { message: "Alasan pembatalan wajib diisi" });
 
+
+export const paymentConfirmationBody = z.object({ payment_method: z.enum(["qris_pickup", "cash_pickup"]) });

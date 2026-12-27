@@ -25,6 +25,13 @@ export interface PromoRow {
   discount_value: number;
   min_order_amount: number;
   max_discount: number | null;
+  max_uses?: number | null;
+  max_uses_per_user?: number | null;
+  used_uses?: number;
+  remaining_uses?: number | null;
+  first_order_only?: boolean;
+  express_only?: boolean;
+  eligible_categories?: Array<"kiloan" | "satuan" | "special"> | null;
   start_date: string;
   end_date: string;
   is_active: boolean;
