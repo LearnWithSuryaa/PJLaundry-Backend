@@ -106,15 +106,30 @@ export async function handleGetOrderDetail(
 }
 
 export async function handleCancelOrder(req: Request, res: Response): Promise<void> {
-  if (!req.user) {
+  if (!req.user || !req.token) {
     sendError(res, "Silakan masuk kembali.", 401);
     return;
   }
-  if (!supabaseAdmin) {
-    sendError(res, "Pembatalan sementara tidak tersedia.", 503);
-    return;
-  }
   try {
+    const { data: rpcData, error: rpcError } = await createScopedSupabaseClient(req.token)
+      .rpc("customer_cancel_order", { p_order_id: req.params.id });
+    if (!rpcError) {
+      const cancelled = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+      if (!cancelled || !cancelled.id) {
+        sendError(res, "Pesanan tidak dapat dibatalkan. Hubungi layanan pelanggan.", 409);
+        return;
+      }
+      sendSuccess(res, "Pesanan berhasil dibatalkan.", cancelled);
+      return;
+    }
+    if (rpcError.message.includes("cannot be cancelled")) {
+      sendError(res, "Pesanan tidak dapat dibatalkan. Hubungi layanan pelanggan.", 409);
+      return;
+    }
+    if (!supabaseAdmin) {
+      sendError(res, "Pembatalan sementara tidak tersedia.", 503);
+      return;
+    }
     const { data, error } = await supabaseAdmin.from("orders")
       .update({ status: "cancelled", customer_cancelled_at: new Date().toISOString() })
       .eq("id", req.params.id).eq("user_id", req.user.id)
@@ -140,7 +155,16 @@ export async function handleResolveCheckout(req: Request, res: Response): Promis
     const { data, error } = await createScopedSupabaseClient(req.token)
       .rpc("resolve_checkout_request", { p_request_key: req.params.key });
     if (error) throw error;
-    sendSuccess(res, data ? "Pesanan ditemukan." : "Permintaan ditutup.", { order: data ?? null });
+    const rawOrder = Array.isArray(data) ? data[0] : data;
+    const resolvedOrder =
+      rawOrder && typeof rawOrder === "object" && "id" in rawOrder && rawOrder.id
+        ? rawOrder
+        : null;
+    sendSuccess(
+      res,
+      resolvedOrder ? "Pesanan ditemukan." : "Permintaan ditutup.",
+      { order: resolvedOrder }
+    );
   } catch {
     sendError(res, "Status checkout belum dapat dipastikan.", 503);
   }

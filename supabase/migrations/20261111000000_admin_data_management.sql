@@ -36,7 +36,7 @@ CREATE POLICY "Admins moderate reviews" ON public.reviews FOR UPDATE TO authenti
 -- Keep review content and author fields immutable even for direct PostgREST calls.
 REVOKE UPDATE ON public.reviews FROM authenticated;
 GRANT UPDATE (is_published) ON public.reviews TO authenticated;
-
+ 
 CREATE TABLE public.order_status_history (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id UUID NOT NULL REFERENCES public.orders(id) ON DELETE RESTRICT,

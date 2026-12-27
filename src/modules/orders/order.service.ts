@@ -82,13 +82,26 @@ export async function quoteOrder(payload: QuoteOrderBody, userId: string, token:
     if (!promo) throw new Error("Kode promo tidak aktif atau sudah kedaluwarsa.");
     if (promo.max_uses != null || promo.max_uses_per_user != null) {
       const usageClient = createScopedSupabaseClient(token);
-      const base = () => usageClient.from("promo_redemptions")
-        .select("id", { count: "exact", head: true }).eq("promo_id", promo.id).is("released_at", null);
-      const [total, customer] = await Promise.all([
-        base(), base().eq("user_id", userId),
+      const [totalsResult, customer] = await Promise.all([
+        promo.max_uses != null
+          ? supabasePublic.rpc("promo_usage_totals")
+          : Promise.resolve({ data: null, error: null }),
+        promo.max_uses_per_user != null
+          ? usageClient
+              .from("promo_redemptions")
+              .select("id", { count: "exact", head: true })
+              .eq("promo_id", promo.id)
+              .eq("user_id", userId)
+              .is("released_at", null)
+          : Promise.resolve({ count: 0, error: null }),
       ]);
-      if (total.error || customer.error) throw new Error("Kuota promo tidak dapat diperiksa.");
-      if (promo.max_uses != null && (total.count ?? 0) >= promo.max_uses)
+      if (totalsResult.error || customer.error)
+        throw new Error("Kuota promo tidak dapat diperiksa.");
+      const totalUsed = Number(
+        (totalsResult.data as Array<{ promo_id: string; used: number }> | null)
+          ?.find((row) => row.promo_id === promo.id)?.used ?? 0,
+      );
+      if (promo.max_uses != null && totalUsed >= promo.max_uses)
         throw new Error("Kuota promo sudah habis.");
       if (promo.max_uses_per_user != null && (customer.count ?? 0) >= promo.max_uses_per_user)
         throw new Error("Kuota promo untuk pelanggan ini sudah habis.");
