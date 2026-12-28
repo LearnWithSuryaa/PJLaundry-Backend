@@ -50,6 +50,16 @@ SUPABASE_ANON_KEY=your-supabase-anon-key
 CORS_ORIGINS=https://admin.example.com
 ```
 
+Jika dashboard lokal perlu mengakses API production, tambahkan origin lokal
+ke daftar tersebut, dipisahkan koma:
+
+```text
+CORS_ORIGINS=https://admin.example.com,http://localhost:5173
+```
+
+Simpan perubahan pada Vercel Environment Variables untuk environment yang
+digunakan dan deploy ulang. Hanya tambahkan origin yang memang dipercaya.
+
 Set `engines.node` ke `24.x` agar versi runtime sesuai dengan versi Node yang
 didukung Vercel. Wildcard CORS akan ditolak saat `NODE_ENV=production`.
 

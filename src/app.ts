@@ -29,7 +29,12 @@ export function createApp(): Application {
     cors({
       origin: allowedOrigins,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Authorization"],
+      allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "apikey",
+        "x-client-info",
+      ],
       credentials: true,
     }),
   );

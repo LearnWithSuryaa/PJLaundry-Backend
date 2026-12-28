@@ -1,3 +1,5 @@
+import { dispatchOrderStatusPush } from "../push/push.dispatch";
+import { listOrderPayments } from "../payments/payment.records";
 import { Request, Response } from "express";
 import { createScopedSupabaseClient, supabaseAdmin } from "../../config/supabase";
 import { sendError, sendSuccess } from "../../utils/response";
@@ -107,6 +109,13 @@ export async function changeOrderStatus(req: Request, res: Response) {
       throw error;
     }
     const updatedOrder = Array.isArray(data) ? data[0] : data;
+    if (updatedOrder?.id && updatedOrder?.status) {
+      try {
+        await dispatchOrderStatusPush(updatedOrder.id, updatedOrder.status);
+      } catch (pushError) {
+        console.error("[Push] Pengiriman langsung gagal, antrean menunggu percobaan ulang.", pushError);
+      }
+    }
     sendSuccess(res, "Status pesanan berhasil diperbarui.", updatedOrder);
   } catch {
     sendError(res, "Gagal memperbarui status pesanan.", 500);
@@ -170,5 +179,14 @@ export async function confirmOrderPayment(req: Request, res: Response) {
     sendSuccess(res, "Pembayaran berhasil dicatat.", data);
   } catch {
     sendError(res, "Pembayaran belum dapat dicatat.", 500);
+  }
+}
+
+export async function listOrderPaymentRecords(req: Request, res: Response) {
+  try {
+    const records = await listOrderPayments(clientFor(req), req.params.id);
+    sendSuccess(res, "Riwayat pembayaran berhasil diambil.", records);
+  } catch {
+    sendError(res, "Riwayat pembayaran belum tersedia.", 500);
   }
 }

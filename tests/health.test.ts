@@ -3,6 +3,7 @@ import { once } from "node:events";
 import http from "node:http";
 import test from "node:test";
 import { createApp } from "../src/app";
+import { env } from "../src/config/env";
 
 async function startTestServer(): Promise<{
   server: http.Server;
@@ -30,6 +31,37 @@ test("root endpoint returns service metadata", async (t) => {
     version: "1.0.0",
     docs: "/api/v1/health",
   });
+});
+
+test("CORS preflight honors configured origins and Supabase client headers", async (t) => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => server.close());
+
+  const allowedOrigins = env.CORS_ORIGINS.split(",").map((origin) =>
+    origin.trim(),
+  );
+  const origin =
+    allowedOrigins[0] === "*" ? "http://localhost:5173" : allowedOrigins[0];
+  const response = await fetch(`${baseUrl}/api/v1/admin/session`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: origin,
+      "Access-Control-Request-Method": "GET",
+      "Access-Control-Request-Headers": "authorization,apikey,x-client-info",
+    },
+  });
+
+  assert.equal(response.status, 204);
+  assert.equal(
+    response.headers.get("access-control-allow-origin"),
+    allowedOrigins[0] === "*" ? "*" : origin,
+  );
+  const allowedHeaders = response.headers
+    .get("access-control-allow-headers")
+    ?.toLowerCase();
+  assert(allowedHeaders?.includes("authorization"));
+  assert(allowedHeaders?.includes("apikey"));
+  assert(allowedHeaders?.includes("x-client-info"));
 });
 
 test("protected order endpoint rejects missing authentication", async (t) => {

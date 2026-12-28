@@ -28,3 +28,7 @@ GET /api/v1/health menunjukkan proses hidup. GET /api/v1/ready memeriksa koneksi
 Pengiriman push berjalan setidaknya sekali. Pengiriman ulang setelah kegagalan sebagian dapat menghasilkan notifikasi ganda. Pantau antrean yang belum selesai dan catatan last_error.
 
 Jika rilis bermasalah, hentikan perluasan rilis dan pulihkan versi aplikasi yang kompatibel dengan skema yang terpasang. Perubahan skema bersifat tambahan. Pemulihan database harus mengikuti cadangan yang tersedia dan memperhitungkan pesanan yang sudah masuk.
+
+## Pengiriman langsung
+
+Perubahan status melalui admin mencoba mengirim notifikasi setelah status tersimpan. Antrean menyimpan pekerjaan dan worker dapat mencoba ulang jika pengiriman gagal. Worker tetap perlu dijalankan berkala untuk pekerjaan yang tertunda. Pengiriman dapat terulang jika layanan menerima pesan tetapi pencatatan hasil gagal.

@@ -342,8 +342,11 @@ NODE_ENV=development
 SUPABASE_URL=https://your-supabase-project.supabase.co
 SUPABASE_ANON_KEY=your-supabase-anon-or-publishable-key
 SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key-optional
-CORS_ORIGINS=*
+CORS_ORIGINS=http://localhost:5173
 ```
+Untuk production, isi `CORS_ORIGINS` dengan origin frontend yang dipercaya
+(dipisahkan koma). Tambahkan `http://localhost:5173` hanya jika dashboard lokal
+perlu mengakses API production.
 
 ### Mobile Client (`project_mobile/.env`)
 ```env

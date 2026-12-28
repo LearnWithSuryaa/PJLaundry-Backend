@@ -26,6 +26,7 @@ router.get("/admin/outlets", validate({ query: adminListQuery }), admin.listOutl
 router.post("/admin/outlets", validate({ body: outletBody }), admin.createOutlet);
 router.put("/admin/outlets/:id", validate({ params: adminIdParams, body: outletBody }), admin.updateOutlet);
 router.get("/admin/orders", validate({ query: adminListQuery }), admin.listOrders);
+router.get("/admin/orders/:id/payments", validate({ params: adminIdParams }), admin.listOrderPaymentRecords);
 router.get("/admin/orders/:id/status-history", validate({ params: adminIdParams }), admin.listOrderStatusHistory);
 router.patch("/admin/orders/:id/status", validate({ params: adminIdParams, body: orderStatusBody }), admin.changeOrderStatus);
 router.patch("/admin/orders/:id/payment", validate({ params: adminIdParams, body: paymentConfirmationBody }), admin.confirmOrderPayment);
