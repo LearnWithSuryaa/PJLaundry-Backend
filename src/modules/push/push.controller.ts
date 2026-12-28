@@ -16,7 +16,8 @@ export async function registerPushToken(req: Request, res: Response): Promise<vo
     });
     if (error) throw error;
     sendSuccess(res, "Token notifikasi berhasil didaftarkan.", null);
-  } catch {
+  } catch (err) {
+    console.error("[Push] registerPushToken error:", err);
     sendError(res, "Token notifikasi gagal didaftarkan.", 500);
   }
 }
@@ -35,7 +36,8 @@ export async function unregisterPushToken(req: Request, res: Response): Promise<
       .eq("expo_push_token", expo_push_token);
     if (error) throw error;
     sendSuccess(res, "Token notifikasi berhasil dihapus.", null);
-  } catch {
+  } catch (err) {
+    console.error("[Push] unregisterPushToken error:", err);
     sendError(res, "Token notifikasi gagal dihapus.", 500);
   }
 }

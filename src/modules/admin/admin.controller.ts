@@ -111,7 +111,21 @@ export async function changeOrderStatus(req: Request, res: Response) {
     const updatedOrder = Array.isArray(data) ? data[0] : data;
     if (updatedOrder?.id && updatedOrder?.status) {
       try {
-        await dispatchOrderStatusPush(updatedOrder.id, updatedOrder.status);
+        await dispatchOrderStatusPush(
+          updatedOrder.id,
+          updatedOrder.status,
+          updatedOrder.user_id && updatedOrder.order_number
+            ? {
+                client,
+                order: {
+                  id: updatedOrder.id,
+                  user_id: updatedOrder.user_id,
+                  order_number: updatedOrder.order_number,
+                  status: updatedOrder.status,
+                },
+              }
+            : undefined,
+        );
       } catch (pushError) {
         console.error("[Push] Pengiriman langsung gagal, antrean menunggu percobaan ulang.", pushError);
       }

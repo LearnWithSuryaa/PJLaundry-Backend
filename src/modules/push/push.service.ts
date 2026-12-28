@@ -29,7 +29,10 @@ export async function sendOrderStatusPush(
     .select("expo_push_token")
     .eq("user_id", order.user_id);
   if (error) throw error;
-  if (!devices?.length) return;
+  if (!devices?.length) {
+    console.warn(`[Push] Tidak ada push token tersimpan untuk user_id=${order.user_id} (order #${order.order_number}).`);
+    return;
+  }
 
   const statusLabel = STATUS_LABELS[order.status] ?? order.status;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -56,11 +59,17 @@ export async function sendOrderStatusPush(
         },
       }))),
     });
-    if (!response.ok) throw new Error(`Expo Push API mengembalikan HTTP ${response.status}`);
+    if (!response.ok) {
+      const errorBody = await response.text().catch(() => "");
+      throw new Error(`Expo Push API HTTP ${response.status}: ${errorBody.slice(0, 300)}`);
+    }
     const result = (await response.json()) as { data?: PushTicket[] };
     const failures = result.data?.filter((ticket) => ticket.status === "error") ?? [];
     if (failures.length) {
-      throw new Error(`Expo menolak ${failures.length} notifikasi dalam batch.`);
+      const details = failures
+        .map((t) => `${t.details?.error ?? "UnknownError"}: ${t.message ?? "no message"}`)
+        .join("; ");
+      throw new Error(`Expo menolak ${failures.length} notifikasi: ${details}`);
     }
   }
 }
