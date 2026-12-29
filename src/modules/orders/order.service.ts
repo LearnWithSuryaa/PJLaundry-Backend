@@ -9,6 +9,7 @@ export interface PriceBreakdown {
   express_fee: number;
   detergent_fee: number;
   delivery_fee: number;
+  distance_km?: number | null;
   discount: number;
   total: number;
 }
@@ -23,7 +24,34 @@ export interface OrderWithItems extends OrderRow {
 }
 
 const detergentFees = { regular: 0, lavender: 3000, sensitive: 5000, extra: 4000 };
+const speedExtraFees = { regular: 0, fast: 3000, super_fast: 7000 } as const;
 const slotCutoffs = { pagi: 10, siang: 14, sore: 17 };
+const FREE_DELIVERY_RADIUS_KM = 5;
+const DELIVERY_FEE_PER_EXTRA_KM = 2000;
+
+function calculateDistanceKm(
+  from: { latitude: number; longitude: number },
+  to: { latitude: number; longitude: number },
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const earthRadiusKm = 6371;
+  const dLat = toRad(to.latitude - from.latitude);
+  const dLon = toRad(to.longitude - from.longitude);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(from.latitude)) *
+      Math.cos(toRad(to.latitude)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function calculateDeliveryFee(distanceKm: number | null): number {
+  if (distanceKm === null || !Number.isFinite(distanceKm) || distanceKm <= FREE_DELIVERY_RADIUS_KM) {
+    return 0;
+  }
+  return Math.ceil(distanceKm - FREE_DELIVERY_RADIUS_KM) * DELIVERY_FEE_PER_EXTRA_KM;
+}
 
 function jakartaClock() {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -47,13 +75,16 @@ function validatePickup(payload: QuoteOrderBody) {
 export async function quoteOrder(payload: QuoteOrderBody, userId: string, token: string) {
   validatePickup(payload);
   const { data: outlet, error: outletError } = await supabasePublic.from("outlets")
-    .select("id").eq("id", payload.outlet_id).eq("is_active", true).maybeSingle();
+    .select("id, latitude, longitude").eq("id", payload.outlet_id).eq("is_active", true).maybeSingle();
   if (outletError || !outlet) throw new Error("Outlet tidak tersedia.");
 
   let serviceSubtotal = 0;
   let expressFee = 0;
   const pricedServices: Array<{ category: string; express: boolean; subtotal: number }> = [];
   const items: Array<{ service_id: string; quantity: number; unit_price: number; subtotal: number; notes?: string }> = [];
+  const resolvedSpeed =
+    payload.speed_option ?? (payload.express_upgrade ? "super_fast" : "regular");
+
   for (const item of payload.items) {
     const { data: service, error } = await supabasePublic.from("services").select("*")
       .eq("id", item.service_id).eq("is_active", true).maybeSingle();
@@ -62,15 +93,42 @@ export async function quoteOrder(payload: QuoteOrderBody, userId: string, token:
       throw new Error(`Jumlah layanan ${service.name} harus antara ${service.min_order} dan ${service.max_order}.`);
     const subtotal = Number(service.price) * item.quantity;
     serviceSubtotal += subtotal;
-    const upgraded = payload.express_upgrade && !service.is_express;
-    pricedServices.push({ category: service.category, express: Boolean(service.is_express || upgraded),
-      subtotal: subtotal + (upgraded ? 5000 * item.quantity : 0) });
-    if (payload.express_upgrade && !service.is_express) expressFee += 5000 * item.quantity;
+    const extraPerUnit = service.is_express
+      ? resolvedSpeed === "super_fast"
+        ? speedExtraFees.super_fast - speedExtraFees.fast
+        : 0
+      : speedExtraFees[resolvedSpeed];
+    const itemSpeedFee = extraPerUnit * item.quantity;
+    const isExpressEffective = Boolean(service.is_express || resolvedSpeed !== "regular");
+    pricedServices.push({
+      category: service.category,
+      express: isExpressEffective,
+      subtotal: subtotal + itemSpeedFee,
+    });
+    expressFee += itemSpeedFee;
     items.push({ service_id: item.service_id, quantity: item.quantity,
       unit_price: Number(service.price), subtotal, notes: item.notes });
   }
   const subtotalWithExpress = serviceSubtotal + expressFee;
-  const deliveryFee = subtotalWithExpress >= 30000 ? 0 : 5000;
+  const hasPickupCoords =
+    typeof payload.pickup_latitude === "number" &&
+    typeof payload.pickup_longitude === "number";
+  const outletLat = outlet.latitude != null ? Number(outlet.latitude) : null;
+  const outletLng = outlet.longitude != null ? Number(outlet.longitude) : null;
+  const distanceKm =
+    hasPickupCoords &&
+    outletLat !== null &&
+    outletLng !== null &&
+    Number.isFinite(outletLat) &&
+    Number.isFinite(outletLng)
+      ? Number(
+          calculateDistanceKm(
+            { latitude: payload.pickup_latitude!, longitude: payload.pickup_longitude! },
+            { latitude: outletLat, longitude: outletLng },
+          ).toFixed(2),
+        )
+      : null;
+  const deliveryFee = calculateDeliveryFee(distanceKm);
   const detergentFee = detergentFees[payload.detergent_id];
   let discount = 0;
   if (payload.promo_code?.trim()) {
@@ -128,7 +186,8 @@ export async function quoteOrder(payload: QuoteOrderBody, userId: string, token:
   }
   const breakdown: PriceBreakdown = {
     service_subtotal: serviceSubtotal, express_fee: expressFee,
-    detergent_fee: detergentFee, delivery_fee: deliveryFee, discount,
+    detergent_fee: detergentFee, delivery_fee: deliveryFee,
+    distance_km: distanceKm, discount,
     total: subtotalWithExpress + detergentFee + deliveryFee - discount,
   };
   return { breakdown, items };

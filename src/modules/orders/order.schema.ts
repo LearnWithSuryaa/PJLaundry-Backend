@@ -9,9 +9,12 @@ export const orderItemInputSchema = z.object({
 export const quoteOrderBodySchema = z.object({
   outlet_id: z.string().uuid("Outlet wajib dipilih"),
   pickup_address: z.string().min(5, "Alamat penjemputan minimal 5 karakter"),
+  pickup_latitude: z.number().min(-90).max(90).optional(),
+  pickup_longitude: z.number().min(-180).max(180).optional(),
   pickup_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Gunakan tanggal YYYY-MM-DD"),
   pickup_slot: z.enum(["pagi", "siang", "sore"]),
   detergent_id: z.enum(["regular", "lavender", "sensitive", "extra"]).default("regular"),
+  speed_option: z.enum(["regular", "fast", "super_fast"]).optional(),
   express_upgrade: z.boolean().default(false),
   promo_code: z.string().trim().max(50).optional(),
   payment_method: z.enum(["qris_pickup", "cash_pickup"]).default("cash_pickup"),
